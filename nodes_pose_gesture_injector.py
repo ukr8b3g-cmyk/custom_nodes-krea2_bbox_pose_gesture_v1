@@ -2,7 +2,7 @@
 Krea2 BBOX Pose Preset / Gesture Injector V1 (Composable Best)
 """
 from __future__ import annotations
-import copy, hashlib, json, os
+import copy, hashlib, json, os, re
 from typing import Any, Dict, List, Optional, Tuple
 REGIONS=("red","blue","yellow","green","magenta")
 NONE_OPTION="None / なし"
@@ -52,12 +52,22 @@ def _json_dumps(data:Any)->str:return json.dumps(data,ensure_ascii=False,separat
 def _slot_text(slot_data:Any)->str:
     if not isinstance(slot_data,dict):return ''
     return ' '.join(_clean(slot_data.get(k)) for k in ('prompt','label','desc','description') if _clean(slot_data.get(k))).lower()
+
+def _matches_human_word(text: str, words: Tuple[str, ...]) -> bool:
+    for word in words:
+        if word.isascii():
+            if re.search(rf"\b{re.escape(word)}\b", text, re.ASCII):
+                return True
+        elif word in text:
+            return True
+    return False
+
 def _looks_human(slot_data:Any)->bool:
-    return isinstance(slot_data,dict) and _lower(slot_data.get('type'))!='text' and any(w.lower() in _slot_text(slot_data) for w in HUMAN_WORDS)
+    return isinstance(slot_data,dict) and _lower(slot_data.get('type'))!='text' and _matches_human_word(_slot_text(slot_data), HUMAN_WORDS)
 def _looks_gender(slot_data:Any,human_type:str)->bool:
     if human_type=='Unisex':return True
     text=_slot_text(slot_data)
-    return any(w.lower() in text for w in (FEMALE_WORDS if human_type=='Female' else MALE_WORDS))
+    return _matches_human_word(text, FEMALE_WORDS if human_type=='Female' else MALE_WORDS)
 def _get_slots(data:Any)->Dict[str,Any]:
     if not isinstance(data,dict):return {}
     slots=data.get('slots')

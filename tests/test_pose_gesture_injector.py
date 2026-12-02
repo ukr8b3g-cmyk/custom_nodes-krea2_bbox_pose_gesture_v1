@@ -135,3 +135,82 @@ def test_custom_auto_is_ignored():
     out,pose,debug=call(node,sample_data(),base_pose_preset=preset_label("base_pose","neutral_standing"),custom_add_on="Auto")
     assert "Auto" not in pose
     assert "standing naturally" in pose
+
+
+def test_auto_first_human_selects_matching_english_gender():
+    for red, blue in [
+        ("woman", "man"),
+        ("female", "male"),
+        ("A WOMAN in a red coat", "a MAN in a blue coat"),
+        ("(female:1.2), seated", "(male:1.2), standing"),
+        ("1girl", "1boy"),
+        ("anime girl", "anime boy"),
+    ]:
+        for gender, target in [("Male", "blue"), ("Female", "red")]:
+            data = sample_data()
+            data["slots"]["red"]["prompt"] = red
+            data["slots"]["blue"]["prompt"] = blue
+            before = json.loads(json.dumps(data))
+            out, pose, _ = call(
+                Krea2BBOXPoseGestureInjectorV1(), data,
+                target_slot="Auto first human", human_type=gender,
+                custom_add_on="raising one hand",
+            )
+            expected = json.loads(json.dumps(before))
+            expected["slots"][target]["prompt"] += ", " + pose
+            assert pose == "raising one hand"
+            assert json.loads(out) == expected, (red, blue, gender)
+            assert data == before
+
+
+def test_english_substrings_are_not_human_tags():
+    for prompt in ["mannequin", "humanity", "personality", "characteristic", "boysenberry", "idolatry", "grooming"]:
+        data = sample_data()
+        data["slots"]["red"]["prompt"] = prompt
+        data["slots"]["blue"]["prompt"] = "a man"
+        out, pose, _ = call(
+            Krea2BBOXPoseGestureInjectorV1(), data,
+            target_slot="All human slots", human_type="Male",
+            custom_add_on="raising one hand",
+        )
+        parsed = json.loads(out)
+        assert parsed["slots"]["red"] == data["slots"]["red"], prompt
+        assert parsed["slots"]["blue"]["prompt"] == "a man, " + pose
+        assert parsed["slots"]["magenta"]["prompt"].endswith(pose)
+        assert parsed["slots"]["green"] == data["slots"]["green"]
+
+
+def test_japanese_gender_detection_is_preserved():
+    for red, blue in [("女性が立っている", "男性が座っている"), ("女の子", "男の子"), ("少女", "少年")]:
+        for gender, target in [("Male", "blue"), ("Female", "red")]:
+            data = sample_data()
+            data["slots"]["red"]["prompt"] = red
+            data["slots"]["blue"]["prompt"] = blue
+            out, pose, _ = call(
+                Krea2BBOXPoseGestureInjectorV1(), data,
+                target_slot="Auto first human", human_type=gender,
+                custom_add_on="raising one hand",
+            )
+            parsed = json.loads(out)
+            for color, slot in data["slots"].items():
+                expected = dict(slot)
+                if color == target:
+                    expected["prompt"] += ", " + pose
+                assert parsed["slots"][color] == expected, (red, blue, gender, color)
+
+
+def test_auto_first_human_keeps_fallback_and_skips_text_slots():
+    data = sample_data()
+    data["slots"]["red"] = {"type": "text", "prompt": "man"}
+    data["slots"]["blue"]["prompt"] = "woman"
+    data["slots"]["magenta"]["prompt"] = "a cat"
+    for gender in ["Male", "Unisex"]:
+        out, pose, _ = call(
+            Krea2BBOXPoseGestureInjectorV1(), data,
+            target_slot="Auto first human", human_type=gender,
+            custom_add_on="raising one hand",
+        )
+        parsed = json.loads(out)
+        assert parsed["slots"]["red"] == data["slots"]["red"]
+        assert parsed["slots"]["blue"]["prompt"] == "woman, " + pose
+        assert parsed["slots"]["magenta"] == data["slots"]["magenta"]
