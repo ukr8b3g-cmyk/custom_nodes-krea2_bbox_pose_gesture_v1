@@ -10,6 +10,19 @@ function extract(name) {
   assert(start >= 0, name);
   return source.slice(start, source.indexOf("\n}", start) + 2);
 }
+test("presets use the host API with an unprefixed path", async () => {
+  const calls = [];
+  const ctx = vm.createContext({ app: { api: { fetchApi: async (path, options) => {
+    calls.push([path, options.cache]);
+    return { ok: true, json: async () => ({presets: ["pose"]}) };
+  } } } });
+  vm.runInContext(source.match(/^const PRESET_URL = .*;$/m)[0] + "\n" + extract("fetchPresetPayload"), ctx);
+  assert.deepEqual(await ctx.fetchPresetPayload(), {presets: ["pose"]});
+  assert.equal(calls.length, 1);
+  assert.match(calls[0][0], /^\/krea2_bbox_(?:suite\/pose_gesture|pose_gesture)\/presets$/);
+  assert.equal(calls[0][1], "no-store");
+});
+
 function harness(oldSerialize) {
   const frames = [];
   function Node() {}
